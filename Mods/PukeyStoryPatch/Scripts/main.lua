@@ -135,6 +135,9 @@ local function close_notice(permanent)
         PF.Log.Info("StoryPatch", "User chose 'Don't show again'; saved .notice_dismissed")
     end
     titleUI.dismissed = true
+    if PF.Values and PF.Values.UnregisterTick then
+        pcall(function() PF.Values.UnregisterTick("PukeyStoryPatch_TitleTick") end)
+    end
     destroy_title_banner()
     if noticePanel then
         noticePanel:SetVisible(false)

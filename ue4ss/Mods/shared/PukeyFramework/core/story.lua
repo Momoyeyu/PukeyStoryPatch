@@ -1492,6 +1492,19 @@ end)
 local function ensure_watcher()
     ensure_image_hooks()
     if watcher_registered then return end
+    if not watcher_registered then
+        pcall(function()
+            Hooks.OnNewObject("/Script/Bacchus.BCS_ChoiceListWidget", function(obj)
+                if not Conn.IsValid(cached_choice_class) and Conn.IsValid(obj) then
+                    local okN, fn = pcall(function() return obj:GetFullName() end)
+                    if okN and fn and not string.find(fn, "Default__", 1, true) then
+                        pcall(function() cached_choice_class = obj:GetClass() end)
+                    end
+                end
+            end)
+        end)
+    end
+    local last_idle_scan_at = 0
     watcher_registered = true
 
     Values.RegisterTick("PF_StoryWatcher", function()
@@ -1660,19 +1673,11 @@ local function ensure_watcher()
             return
         end
 
-        -- 0a. 在原版剧情期间捕获原生 UBCS_ChoiceListWidget 蓝图类
-        if not Conn.IsValid(cached_choice_class) then
-            local cw = Conn.FindFirst("BCS_ChoiceListWidget")
-            if Conn.IsValid(cw) then
-                pcall(function() cached_choice_class = cw:GetClass() end)
-            end
-        end
-
         -- 0b. 监听已武装的「040 后无缝接管」规则：
         -- 一旦原版 Comic 开始淡出（透明度下降 / 内黑遮罩出现 / 退出视口），立刻覆盖启动我们独立对象池中的 Comic（ZOrder=50），
         -- 绝不篡改原版 Comic，既无缝遮盖黑屏淡出，又彻底杜绝跳过/销毁崩溃！
+        local anyArmed = false
         if #post_event_rules > 0 then
-            local anyArmed = false
             for _, r in ipairs(post_event_rules) do
                 if r._armed then anyArmed = true break end
             end
@@ -1719,6 +1724,13 @@ local function ensure_watcher()
         -- 1. 监听原版 Event 画面（ScreenImageWidget 与 ComicEventWidget）进行图片替换与武装
         if #image_replacements == 0 and #post_event_rules == 0 then return end
 
+        -- 非剧情武装期间降频至每 0.25s 巡检一次，并跳过 Default__ 与未上屏控件，避免高频遍历 GUObjectArray 触发跨帧悬空指针闪退
+        local nowScan = os.clock()
+        if not anyArmed and (nowScan - last_idle_scan_at) < 0.25 then
+            return
+        end
+        last_idle_scan_at = nowScan
+
         local function inspect_image_slot(slotKey, img)
             if not Conn.IsValid(img) then return end
             local okRes, resObj = pcall(function() return img.Brush.ResourceObject end)
@@ -1744,15 +1756,25 @@ local function ensure_watcher()
         if Conn.IsValid(cached_sub) then
             local aw = Values.Get(cached_sub, "ActiveWidget")
             if Conn.IsValid(aw) then
-                inspect_image_slot("ScreenImage", Values.Get(aw, "ScreenImage"))
+                local okI, inVp = pcall(function() return aw:IsInViewport() end)
+                if okI and inVp == true then
+                    inspect_image_slot("ScreenImage", Values.Get(aw, "ScreenImage"))
+                end
             end
         end
 
         local comics = Conn.FindAll("BCS_ComicEventWidget")
         for idx, comic in ipairs(comics) do
             if Conn.IsValid(comic) then
-                for _, propName in ipairs({ "ImageFull", "Image", "CrossFadeImage", "BK" }) do
-                    inspect_image_slot("Comic" .. tostring(idx) .. "_" .. propName, Values.Get(comic, propName))
+                local okN, cName = pcall(function() return comic:GetFullName() end)
+                if okN and cName and not string.find(cName, "Default__", 1, true) then
+                    local okI, inVp = pcall(function() return comic:IsInViewport() end)
+                    local okV, vis  = pcall(function() return comic:IsVisible() end)
+                    if (okI and inVp == true) and (okV and vis == true) then
+                        for _, propName in ipairs({ "ImageFull", "Image", "CrossFadeImage", "BK" }) do
+                            inspect_image_slot("Comic" .. tostring(idx) .. "_" .. propName, Values.Get(comic, propName))
+                        end
+                    end
                 end
             end
         end

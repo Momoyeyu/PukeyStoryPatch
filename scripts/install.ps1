@@ -83,7 +83,7 @@ $hasPak = Test-Path (Join-Path $TargetMod "story_data.pukeypak")
 $hasLooseJson = Test-Path (Join-Path $TargetMod "assets_src\story_040.json")
 Write-Host "`nInstall complete: $TargetMod" -ForegroundColor Green
 Write-Host "Backup: $backupDir"
-Write-Host "In-game toggle: F12 (or console command: psp_toggle)"
+Write-Host "In-game toggle: visual Mod Manager when installed; standalone F12 or console command psp_toggle otherwise"
 if (-not $hasPak -and -not $hasLooseJson) {
     Write-Warning "This repository is a code-only template. No story_data.pukeypak or assets_src/story_040.json was found, so story features will remain inactive until resources are supplied."
 }

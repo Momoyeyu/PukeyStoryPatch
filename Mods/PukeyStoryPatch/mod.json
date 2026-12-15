@@ -1,14 +1,14 @@
 {
   "name": "PukeyStoryPatch",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "unofficial": true,
   "game": "PUKEY GODDESS SHOT TRICK (UE 5.8 / /Script/Bacchus)",
-  "requires": "PukeyModFramework >= 0.6.0",
-  "description": "Unofficial fan-made story patch: Title screen banner + User Notice modal, Event image replacement, and Video+Image+Subtitle+Voice story overrides.",
+  "requires": "PukeyModFramework >= 0.6.0; PukeyModManager recommended",
+  "description": "Unofficial Fam's Love story patch with persistent visual Mod Manager integration.",
   "hotkeys": {
     "F7": "Preview custom story cutscene sequence",
     "F9": "Cycle CG fit mode",
-    "F12": "Toggle all story patch features on/off (persistent)",
+    "F12": "Open Mod Manager when installed; otherwise toggle story patch directly",
     "Space / Enter": "Advance custom story dialogue step"
   },
   "consoleCommands": {

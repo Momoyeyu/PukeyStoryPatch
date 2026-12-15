@@ -39,14 +39,29 @@ if ($frameworkVersion -lt [version]::new(0, 6, 0)) {
 
 Write-Host "[1/4] Backing up the previous story mod and mods.txt (if present)..."
 $backupDir = New-StoryBackupDir -GameBinDir $GameBinDir
+$previousModBackup = Join-Path $backupDir "PukeyStoryPatch"
 if (Test-Path $TargetMod) {
-    Copy-Item -Path $TargetMod -Destination (Join-Path $backupDir "PukeyStoryPatch") -Recurse -Force
+    Copy-Item -Path $TargetMod -Destination $previousModBackup -Recurse -Force
 }
 Backup-ModsTxt -ModsTxtPath $ModsTxt -BackupDir $backupDir
 
 Write-Host "[2/4] Installing PukeyStoryPatch without touching shared framework files..."
 New-Item -ItemType Directory -Path $TargetMod -Force | Out-Null
 Copy-Item -Path (Join-Path $SourceMod "*") -Destination $TargetMod -Recurse -Force
+
+# The source package may contain a newer official resource bundle. Preserve
+# player-supplied resources on reinstall; use uninstall first for a clean resource upgrade.
+if (Test-Path $previousModBackup) {
+    $previousPak = Join-Path $previousModBackup "story_data.pukeypak"
+    if (Test-Path $previousPak) {
+        Copy-Item -Path $previousPak -Destination (Join-Path $TargetMod "story_data.pukeypak") -Force
+    }
+    $previousAssets = Join-Path $previousModBackup "assets_src"
+    if (Test-Path $previousAssets) {
+        Copy-Item -Path $previousAssets -Destination $TargetMod -Recurse -Force
+    }
+    Write-Host "Existing story resources were preserved."
+}
 if ($StartDisabled) {
     [IO.File]::WriteAllText((Join-Path $TargetMod ".story_patch_disabled"), "disabled=1`n", (New-Object Text.UTF8Encoding($false)))
 }

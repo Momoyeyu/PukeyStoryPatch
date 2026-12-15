@@ -14,9 +14,57 @@ local MAGIC = "PUKEYPK1"
 local mounted_paks = {}
 local temp_media_files = {}
 
+local cached_temp_dir = nil
+
+local function is_pure_ascii(s)
+    return type(s) == "string" and s ~= "" and not s:find("[\128-\255]")
+end
+
+local function ensure_writable_dir(dir)
+    if not is_pure_ascii(dir) then return false end
+    local norm = dir:gsub("\\", "/"):gsub("/+$", "")
+    local probe = norm .. "/.pk_probe"
+    local f = io.open(probe, "wb")
+    if not f then
+        pcall(os.execute, 'mkdir "' .. norm:gsub("/", "\\") .. '" >nul 2>nul')
+        f = io.open(probe, "wb")
+    end
+    if f then
+        f:close()
+        pcall(os.remove, probe)
+        return true
+    end
+    return false
+end
+
 local function get_temp_dir()
-    local tmp = os.getenv("TEMP") or os.getenv("TMP") or "C:/Windows/Temp"
-    return tmp:gsub("\\", "/")
+    if cached_temp_dir then return cached_temp_dir end
+    local candidates = {}
+    local t1 = os.getenv("TEMP")
+    local t2 = os.getenv("TMP")
+    if t1 then table.insert(candidates, t1) end
+    if t2 and t2 ~= t1 then table.insert(candidates, t2) end
+    local pub = os.getenv("PUBLIC")
+    if pub then table.insert(candidates, pub .. "/PukeyModTemp") end
+    local pd = os.getenv("ALLUSERSPROFILE") or os.getenv("ProgramData")
+    if pd then table.insert(candidates, pd .. "/PukeyModTemp") end
+    table.insert(candidates, "C:/Users/Public/PukeyModTemp")
+    table.insert(candidates, "C:/Windows/Temp")
+
+    for _, c in ipairs(candidates) do
+        local norm = c:gsub("\\", "/"):gsub("/+$", "")
+        if ensure_writable_dir(norm) then
+            cached_temp_dir = norm
+            if norm ~= (t1 and t1:gsub("\\", "/"):gsub("/+$", "")) then
+                Log.Info("Pak", "Using ASCII-safe temp dir: " .. norm)
+            end
+            return cached_temp_dir
+        end
+    end
+
+    local fallback = (t1 or t2 or "C:/Windows/Temp"):gsub("\\", "/"):gsub("/+$", "")
+    cached_temp_dir = fallback
+    return cached_temp_dir
 end
 
 --- 64位 FNV-1a 哈希（与 Python 打包器完全一致，零明文路径存储）

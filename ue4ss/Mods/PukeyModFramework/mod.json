@@ -1,0 +1,13 @@
+{
+  "name": "PukeyModFramework",
+  "version": "0.5.0",
+  "unofficial": true,
+  "game": "PUKEY GODDESS SHOT TRICK (UE 5.8 / /Script/Bacchus)",
+  "requires": "RE-UE4SS v4.0.0+",
+  "description": "Unofficial fan-made Lua modding framework host and developer dump utilities.",
+  "hotkeys": {
+    "F8": "Dump runtime snapshot to ue4ss/PukeySnapshot.txt",
+    "F9": "Generate UHT compatible headers (ue4ss/UHTHeaderDump/)",
+    "F11": "Dump UE 5.8 .usmap mappings"
+  }
+}

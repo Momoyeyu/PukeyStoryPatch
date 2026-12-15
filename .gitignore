@@ -1,0 +1,11 @@
+﻿# Private / binary assets (never commit)
+assets_src/
+*.pukeypak
+.notice_dismissed
+notice.txt
+cg&mv/
+extracted/
+dist/
+*.zip
+__pycache__/
+*.pyc

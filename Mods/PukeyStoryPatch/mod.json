@@ -1,0 +1,12 @@
+{
+  "name": "PukeyStoryPatch",
+  "version": "0.1.0",
+  "unofficial": true,
+  "game": "PUKEY GODDESS SHOT TRICK (UE 5.8 / /Script/Bacchus)",
+  "requires": "PukeyModFramework >= 0.6.0",
+  "description": "Unofficial fan-made story patch: Title screen banner + User Notice modal, Event image replacement, and Video+Image+Subtitle+Voice story overrides.",
+  "hotkeys": {
+    "F7": "Preview custom story cutscene sequence",
+    "Space / Enter": "Advance custom story dialogue step"
+  }
+}

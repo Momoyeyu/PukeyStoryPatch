@@ -1,6 +1,22 @@
 local PF = require("PukeyFramework")
 
-PF.Log.Info("StoryPatch", "=== PukeyStoryPatch v0.3.0 (JSON Story Graph) Initializing ===")
+-- Optional cross-Lua-state client; standalone StoryPatch remains functional without it.
+do
+    local path = "ue4ss/Mods/PukeyModManager/Scripts/client.lua"
+    local f = io.open(path, "rb")
+    if f then
+        f:close()
+        local ok, client = pcall(dofile, path)
+        if ok and type(client) == "table" then
+            client.Init(PF)
+            PF.ModManager = client
+        else
+            PF.Log.Warn("StoryPatch", "Mod Manager client could not load: " .. tostring(client))
+        end
+    end
+end
+
+PF.Log.Info("StoryPatch", "=== PukeyStoryPatch v0.4.0 (JSON Story Graph + Mod Manager) Initializing ===")
 
 local cfg = require("config.patch_config")
 
@@ -126,6 +142,7 @@ local titleUI = {
     bannerBtn = nil,
     wasPressed = false,
     built = false,
+    scale = 1.0,
     dismissed = is_notice_permanently_dismissed(),
 }
 
@@ -138,6 +155,7 @@ local function clear_title_banner_refs()
     titleUI.bannerBtn = nil
     titleUI.wasPressed = false
     titleUI.built = false
+    titleUI.scale = 1.0
 end
 
 local function destroy_title_banner()
@@ -311,7 +329,7 @@ local function set_patch_enabled(enabled)
         end
         PF.Story.SetPostEventContinuations(postEventContinuations)
         PF.Story.SetImageReplacements(cfg.replaceImages or {})
-        PF.Log.Info("StoryPatch", "Patch ENABLED (F12 toggles; state saved)")
+        PF.Log.Info("StoryPatch", "Patch ENABLED (visual manager / standalone F12; state saved)")
     else
         -- 只清空本模组的声明式规则，不卸载共享框架或其他模组。
         PF.Story.SetPostEventContinuations({})
@@ -333,6 +351,26 @@ end
 
 local function toggle_patch()
     set_patch_enabled(not patchEnabled)
+end
+
+if PF.ModManager then
+    local ok, err = PF.ModManager.Register({
+        id = "PukeyStoryPatch",
+        name = "Fam's Love 剧情补丁",
+        version = "0.4.0",
+        description = "040 后续剧情、事件图片替换与标题页扩展内容。",
+        isEnabled = function() return patchEnabled end,
+        setEnabled = function(enabled) return set_patch_enabled(enabled) end,
+        getDetail = function()
+            if not storyResourcesAvailable then
+                return "缺少剧情资源，请安装 story_data.pukeypak"
+            end
+            return "剧情资源已就绪"
+        end,
+    })
+    if not ok then
+        PF.Log.Warn("StoryPatch", "Mod Manager registration failed: " .. tostring(err))
+    end
 end
 
 local function is_title_screen()
@@ -364,8 +402,13 @@ local function ensure_title_banner()
 
     local okA, addr = pcall(function() return world:GetAddress() end)
     if not okA or addr == 0 then return end
+    local viewport = PF.UI.GetViewportMetrics(world)
     if titleUI.built and titleUI.worldAddr == addr and PF.Conn.IsValid(titleUI.widget) then
-        return
+        if math.abs((titleUI.scale or 1.0) - viewport.scale) > 0.001 then
+            destroy_title_banner()
+        else
+            return
+        end
     end
 
     destroy_title_banner()
@@ -426,6 +469,8 @@ local function ensure_title_banner()
             dispW = math.max(64, math.floor(texW * scale + 0.5))
             dispH = math.max(64, math.floor(texH * scale + 0.5))
         end
+        dispW = dispW * viewport.scale
+        dispH = dispH * viewport.scale
 
         local sizeBox = mk("/Script/UMG.SizeBox", "TitleBannerSizeBox")
         sizeBox:SetWidthOverride(dispW)
@@ -443,9 +488,9 @@ local function ensure_title_banner()
             if tbCfg.center ~= false then
                 slot:SetAnchors({ Minimum = { X = 0.5, Y = 0.5 }, Maximum = { X = 0.5, Y = 0.5 } })
                 slot:SetAlignment({ X = 0.5, Y = 0.5 })
-                slot:SetPosition({ X = tbCfg.x or 0, Y = -20 })
+                slot:SetPosition({ X = (tbCfg.x or 0) * viewport.scale, Y = -20 * viewport.scale })
             else
-                slot:SetPosition({ X = tbCfg.x or 0, Y = tbCfg.y or 28 })
+                slot:SetPosition({ X = (tbCfg.x or 0) * viewport.scale, Y = (tbCfg.y or 28) * viewport.scale })
             end
             slot:SetAutoSize(true)
         end
@@ -462,7 +507,9 @@ local function ensure_title_banner()
         titleUI.widget = w
         titleUI.bannerBtn = btn
         titleUI.built = true
-        PF.Log.Info("StoryPatch", "Displayed Title Screen Banner: " .. imgPath)
+        titleUI.scale = viewport.scale
+        PF.Log.Info("StoryPatch", string.format("Displayed title banner: physical %.0fx%.0f, logical %.0fx%.0f, DPI %.3f, scale %.3f: %s",
+            viewport.physicalWidth, viewport.physicalHeight, viewport.width, viewport.height, viewport.dpiScale, viewport.scale, imgPath))
     end)
 
     if not ok then
@@ -556,7 +603,8 @@ if Key.F9 ~= nil then
         if patchEnabled and not patchUnloaded then PF.Story.CycleGlobalFitOverride() end
     end)
 end
-if Key.F12 ~= nil then
+-- 有统一管理器时 F12 用于打开管理页；独立安装时保留旧的直接开关作为后备。
+if not PF.ModManager and Key.F12 ~= nil then
     PF.Gameplay.BindKey(Key.F12, {}, "StoryPatch_Toggle", toggle_patch)
 end
 
@@ -569,4 +617,4 @@ PF.Gameplay.RegisterCommand("psp_status", "Show PukeyStoryPatch status", functio
     if out and out:IsValid() then out:Log(msg) end
 end)
 
-PF.Log.Info("StoryPatch", "PukeyStoryPatch v0.3.0 ready! F12 toggles the patch; F7 previews the JSON story graph.")
+PF.Log.Info("StoryPatch", "PukeyStoryPatch v0.4.0 ready! Use the visual Mod Manager (or standalone F12) to toggle; F7 previews the story graph.")

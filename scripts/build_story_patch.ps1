@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     PukeyStoryPatch 一键校验、加密打包、本地部署与轻量发布包生成脚本
 #>
@@ -97,7 +97,7 @@ if (Test-Path "$modDir\notice.txt") {
     Copy-Item "$modDir\notice.txt" "$stageDir\ue4ss\Mods\PukeyStoryPatch\" -Force
 }
 Copy-Item "$modDir\Scripts" "$stageDir\ue4ss\Mods\PukeyStoryPatch\" -Recurse -Force
-Copy-Item "$root\Mods\shared\PukeyFramework\*" "$stageDir\ue4ss\Mods\shared\PukeyFramework\" -Recurse -Force
+Copy-Item "$root\ue4ss\Mods\shared\PukeyFramework\*" "$stageDir\ue4ss\Mods\shared\PukeyFramework\" -Recurse -Force
 
 if (-not (Test-Path $distDir)) { New-Item -ItemType Directory -Path $distDir -Force | Out-Null }
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }

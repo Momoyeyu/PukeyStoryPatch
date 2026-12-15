@@ -1,12 +1,18 @@
 {
   "name": "PukeyStoryPatch",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "unofficial": true,
   "game": "PUKEY GODDESS SHOT TRICK (UE 5.8 / /Script/Bacchus)",
   "requires": "PukeyModFramework >= 0.6.0",
   "description": "Unofficial fan-made story patch: Title screen banner + User Notice modal, Event image replacement, and Video+Image+Subtitle+Voice story overrides.",
   "hotkeys": {
     "F7": "Preview custom story cutscene sequence",
+    "F9": "Cycle CG fit mode",
+    "F12": "Toggle all story patch features on/off (persistent)",
     "Space / Enter": "Advance custom story dialogue step"
+  },
+  "consoleCommands": {
+    "psp_toggle": "Toggle all story patch features on/off",
+    "psp_status": "Show patch and resource status"
   }
 }

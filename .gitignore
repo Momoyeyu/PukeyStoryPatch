@@ -1,7 +1,8 @@
-﻿# Private / binary assets (never commit)
+# Private / binary assets (never commit)
 assets_src/
 *.pukeypak
 .notice_dismissed
+.story_patch_disabled
 notice.txt
 cg&mv/
 extracted/

@@ -20,8 +20,9 @@ return {
         center       = true,
         x            = 0,
         y            = 28,
-        width        = 360,
-        height       = 110,
+        maxWidth     = 960,
+        maxHeight    = 540,
+        noUpscale    = true,
         noticeTitle  = "非官方补丁 · 用户须知",
         noticeBody   = table.concat({
             "【非官方粉丝衍生作品 / Unofficial Fan-made Derivative Work】",

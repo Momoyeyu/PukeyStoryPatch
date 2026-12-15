@@ -315,9 +315,27 @@ local function ensure_title_banner()
         btn:SetBackgroundColor(PF.UI.Colors.Transparent)
         pcall(function() btn:SetCursor(10) end) -- EMouseCursor::Hand
 
+        local texW, texH = 0, 0
+        pcall(function()
+            texW = tonumber(tex:Blueprint_GetSizeX()) or 0
+            texH = tonumber(tex:Blueprint_GetSizeY()) or 0
+        end)
+        local maxW = tbCfg.maxWidth or 960
+        local maxH = tbCfg.maxHeight or 540
+        local dispW = tbCfg.width or 360
+        local dispH = tbCfg.height or 110
+        if texW > 0 and texH > 0 then
+            local scale = math.min(maxW / texW, maxH / texH)
+            if tbCfg.noUpscale ~= false and scale > 1.0 then
+                scale = 1.0
+            end
+            dispW = math.max(64, math.floor(texW * scale + 0.5))
+            dispH = math.max(64, math.floor(texH * scale + 0.5))
+        end
+
         local sizeBox = mk("/Script/UMG.SizeBox", "TitleBannerSizeBox")
-        sizeBox:SetWidthOverride(tbCfg.width or 360)
-        sizeBox:SetHeightOverride(tbCfg.height or 110)
+        sizeBox:SetWidthOverride(dispW)
+        sizeBox:SetHeightOverride(dispH)
         pcall(function() sizeBox:SetVisibility(3) end)
 
         local img = mk("/Script/UMG.Image", "TitleBannerImg")

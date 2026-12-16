@@ -191,8 +191,10 @@ function Pak.ReadBytes(vpath)
     return nil, "Asset not found in mounted paks: " .. tostring(vpath)
 end
 
+local tmp_seq = 0
 local function make_temp_path(ext)
-    local rnd = string.format("%08x%04x", os.time(), math.random(1000, 9999))
+    tmp_seq = tmp_seq + 1
+    local rnd = string.format("%08x_%d_%04x", os.time(), tmp_seq, math.random(1000, 9999))
     local suffix = (ext and ext ~= "") and ("." .. ext) or ".tmp"
     return string.format("%s/pk_%s%s", get_temp_dir(), rnd, suffix)
 end
@@ -215,7 +217,7 @@ function Pak.WithTempFile(vpath, callback)
     f:close()
 
     local ok, res = pcall(callback, tmp)
-    os.remove(tmp)
+    pcall(os.remove, tmp)
     if not ok then
         Log.Error("Pak", "WithTempFile callback error: " .. tostring(res))
         return nil

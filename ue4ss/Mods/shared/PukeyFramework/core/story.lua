@@ -1506,6 +1506,13 @@ local function ensure_watcher()
         end)
     end
     local last_idle_scan_at = 0
+    local restore_watch_keys = {}
+    for _, kn in ipairs({ "SpaceBar", "Enter", "Up", "Down", "Left", "Right", "W", "A", "S", "D", "Tab" }) do
+        local okFn, fn = pcall(FName, kn)
+        if okFn and fn then
+            table.insert(restore_watch_keys, { KeyName = fn })
+        end
+    end
     watcher_registered = true
 
     Values.RegisterTick("PF_StoryWatcher", function()
@@ -1540,8 +1547,8 @@ local function ensure_watcher()
                 local nowT = os.clock()
                 local needRestore = (active_graph.pendingCursorRestoreAt ~= nil and nowT >= active_graph.pendingCursorRestoreAt)
                 if not needRestore then
-                    for _, kn in ipairs({ "SpaceBar", "Enter", "Up", "Down", "Left", "Right", "W", "A", "S", "D", "Tab" }) do
-                        local okK, jp = pcall(function() return pc:WasInputKeyJustPressed({ KeyName = FName(kn) }) end)
+                    for _, kStruct in ipairs(restore_watch_keys) do
+                        local okK, jp = pcall(function() return pc:WasInputKeyJustPressed(kStruct) end)
                         if okK and jp == true then
                             active_graph.pendingCursorRestoreAt = nowT + 0.05
                             break

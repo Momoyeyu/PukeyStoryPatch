@@ -442,7 +442,7 @@ if Key.ESCAPE ~= nil then
     end)
 end
 
--- 快捷键：空格 / 回车推进 JSON 剧情图下一句，F7 随时预览测试剧情图
+-- 快捷键：空格 / 回车推进 JSON 剧情图下一句，F9 在 CG 中切换画框调试模式
 if Key.SPACE ~= nil then
     PF.Gameplay.BindKey(Key.SPACE, {}, "StoryPatch_NextSpace", function()
         if not patchUnloaded then PF.Story.NextStep() end
@@ -453,17 +453,12 @@ if Key.RETURN ~= nil then
         if not patchUnloaded then PF.Story.NextStep() end
     end)
 end
-if Key.F7 ~= nil then
-    PF.Gameplay.BindKey(Key.F7, {}, "StoryPatch_Preview", function()
-        if not patchUnloaded and loadedStoryGraph then
-            PF.Story.PlayGraph(loadedStoryGraph)
+if Key.F9 ~= nil then
+    PF.Gameplay.BindKey(Key.F9, {}, "StoryPatch_CycleFit", function()
+        if not patchUnloaded and PF.Story.IsGraphActive() then
+            PF.Story.CycleGlobalFitOverride()
         end
     end)
 end
-if Key.F9 ~= nil then
-    PF.Gameplay.BindKey(Key.F9, {}, "StoryPatch_CycleFit", function()
-        if not patchUnloaded then PF.Story.CycleGlobalFitOverride() end
-    end)
-end
 
-PF.Log.Info("StoryPatch", "PukeyStoryPatch v0.2.0 ready! Press F7 to preview JSON story graph.")
+PF.Log.Info("StoryPatch", "PukeyStoryPatch v0.2.0 ready!")

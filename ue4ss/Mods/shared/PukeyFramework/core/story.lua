@@ -1053,17 +1053,20 @@ local function ensure_graph_pool()
     local nativeShadowRes = nil
     for _, c in ipairs(Conn.FindAll("BCS_ComicEventWidget")) do
         if Conn.IsValid(c) and not string.find(c:GetFullName(), "Default__", 1, true) then
-            local bkImg = Values.Get(c, "BK")
-            if Conn.IsValid(bkImg) then
-                local okB, res = pcall(function() return bkImg.Brush.ResourceObject end)
-                if okB and Conn.IsValid(res) then nativeBkRes = res end
+            local okI, inVp = pcall(function() return c:IsInViewport() end)
+            if okI and inVp == true then
+                local bkImg = Values.Get(c, "BK")
+                if Conn.IsValid(bkImg) then
+                    local okB, res = pcall(function() return bkImg.Brush.ResourceObject end)
+                    if okB and Conn.IsValid(res) then nativeBkRes = res end
+                end
+                local shImg = Values.Get(c, "DialogueShadow")
+                if Conn.IsValid(shImg) then
+                    local okS, res = pcall(function() return shImg.Brush.ResourceObject end)
+                    if okS and Conn.IsValid(res) then nativeShadowRes = res end
+                end
+                if Conn.IsValid(nativeBkRes) or Conn.IsValid(nativeShadowRes) then break end
             end
-            local shImg = Values.Get(c, "DialogueShadow")
-            if Conn.IsValid(shImg) then
-                local okS, res = pcall(function() return shImg.Brush.ResourceObject end)
-                if okS and Conn.IsValid(res) then nativeShadowRes = res end
-            end
-            if Conn.IsValid(nativeBkRes) or Conn.IsValid(nativeShadowRes) then break end
         end
     end
 
@@ -1430,10 +1433,9 @@ local function ensure_image_hooks()
         end
     end
 
+    -- 仅保留原生 UFunction Hook（ShowOverlayImage），移除 UInterface 蓝图脚本 Hook（ChobiChangeImage/ChobiSetTexture），
+    -- 避免 UE4SS v4.0.0 在多轮游戏切换/重开时因 ProcessLocalScriptFunction 接口参数解析触发 FField::GetClass 崩溃
     local targets = {
-        { name = "ChobiChangeImage",        path = "/Script/Bacchus.BCS_ChobiWidgetInterface:ChobiChangeImage" },
-        { name = "ChobiChangeImageTexture", path = "/Script/Bacchus.BCS_ChobiWidgetInterface:ChobiChangeImageTexture" },
-        { name = "ChobiSetTexture",         path = "/Script/Bacchus.BCS_ChobiWidgetInterface:ChobiSetTexture" },
         { name = "ShowOverlayImage",        path = "/Script/Bacchus.BCS_ComicEventWidget:ShowOverlayImage" },
     }
     for _, t in ipairs(targets) do
@@ -1798,6 +1800,13 @@ local function ensure_watcher()
                 end
             end
         end
+    end, function()
+        if active_graph.active then return true end
+        for _, r in ipairs(post_event_rules) do
+            if r._armed then return true end
+        end
+        if #image_replacements == 0 and #post_event_rules == 0 then return false end
+        return (os.clock() - last_idle_scan_at) >= 0.25
     end)
 end
 

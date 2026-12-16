@@ -1364,6 +1364,7 @@ end
 
 function Story.NextStep()
     if active_graph.active then
+        Story.RestoreCursor()
         Story.AdvanceGraph()
         return
     end
@@ -1538,6 +1539,15 @@ local function ensure_watcher()
             if Conn.IsValid(pc) and active_graph.state ~= "closing" then
                 local nowT = os.clock()
                 local needRestore = (active_graph.pendingCursorRestoreAt ~= nil and nowT >= active_graph.pendingCursorRestoreAt)
+                if not needRestore then
+                    for _, kn in ipairs({ "SpaceBar", "Enter", "Up", "Down", "Left", "Right", "W", "A", "S", "D", "Tab" }) do
+                        local okK, jp = pcall(function() return pc:WasInputKeyJustPressed({ KeyName = FName(kn) }) end)
+                        if okK and jp == true then
+                            active_graph.pendingCursorRestoreAt = nowT + 0.05
+                            break
+                        end
+                    end
+                end
                 if active_graph.watchMinimizeRestore and (nowT - (active_graph.lastMinRestoreAt or 0)) >= 0.4 then
                     active_graph.lastMinRestoreAt = nowT
                     needRestore = true
@@ -1547,14 +1557,17 @@ local function ensure_watcher()
                 if needRestore or (not okCur or curVis ~= true) or (okType and curType == 0) then
                     active_graph.pendingCursorRestoreAt = nil
                     pcall(function()
-                        -- 先 false 再 true 强制刷新 Slate 光标状态，并回写鼠标坐标让 UINav 立刻切回鼠标模式
+                        -- 先 false 再 true 强制刷新 Slate 光标状态，并微调鼠标坐标让 UINav 立刻切回鼠标模式且不产生位置漂移
                         pc.bShowMouseCursor = false
                         pc.bShowMouseCursor = true
                         pc.DefaultMouseCursor = 1
                         pc.CurrentMouseCursor = 1
                         local okPos, mx, my = pcall(function() return pc:GetMousePosition() end)
                         if okPos and type(mx) == "number" and type(my) == "number" then
-                            pcall(function() pc:SetMouseLocation(math.floor(mx + 1), math.floor(my)) end)
+                            pcall(function()
+                                pc:SetMouseLocation(math.floor(mx + 1), math.floor(my))
+                                pc:SetMouseLocation(math.floor(mx), math.floor(my))
+                            end)
                         end
                     end)
                     local wbl = Conn.StaticFind("/Script/UMG.Default__WidgetBlueprintLibrary")

@@ -1410,11 +1410,14 @@ local function trigger_armed_rules()
     return false
 end
 
+local event_scan_until = 0
+
 local function ensure_image_hooks()
     if hooks_registered then return end
     hooks_registered = true
 
     local function on_tex_param_hook(hookName, selfObj, texParam)
+        event_scan_until = os.clock() + 8.0
         if #image_replacements == 0 and #post_event_rules == 0 then return end
         local texObj = Conn.Unwrap(texParam)
         if not Conn.IsValid(texObj) then return end
@@ -1446,13 +1449,24 @@ local function ensure_image_hooks()
         end)
     end
 
-    -- 精准监听原版台词机打字完成回调，确保末尾等待三角只在最后一个字打出后才出现
+    for _, evFn in ipairs({
+        "/Script/Bacchus.BCS_DialogueSubsystem:SetDialogueVisible",
+        "/Script/Bacchus.BCS_ComicEventWidget:HandleDialogueVisibleChanged",
+    }) do
+        pcall(function()
+            RegisterHook(evFn, function()
+                event_scan_until = os.clock() + 30.0
+            end)
+        end)
+    end
+
     for _, dlgFn in ipairs({
         "/Script/Bacchus.BCS_DialogueSubsystem:BroadcastFinishDialogueTextAnimation",
         "/Script/Bacchus.BCS_DialogueSubsystem:BroadcastFinishDialogueTextAnimationForRequest",
     }) do
         pcall(function()
             RegisterHook(dlgFn, function()
+                event_scan_until = os.clock() + 30.0
                 if active_graph.active and active_graph.state == "line" then
                     if (os.clock() - (active_graph.lineShownAt or 0)) >= 0.08 then
                         active_graph.lineAnimFinished = true
@@ -1495,18 +1509,6 @@ end)
 local function ensure_watcher()
     ensure_image_hooks()
     if watcher_registered then return end
-    if not watcher_registered then
-        pcall(function()
-            Hooks.OnNewObject("/Script/Bacchus.BCS_ChoiceListWidget", function(obj)
-                if not Conn.IsValid(cached_choice_class) and Conn.IsValid(obj) then
-                    local okN, fn = pcall(function() return obj:GetFullName() end)
-                    if okN and fn and not string.find(fn, "Default__", 1, true) then
-                        pcall(function() cached_choice_class = obj:GetClass() end)
-                    end
-                end
-            end)
-        end)
-    end
     local last_idle_scan_at = 0
     local restore_watch_keys = {}
     for _, kn in ipairs({ "SpaceBar", "Enter", "Up", "Down", "Left", "Right", "W", "A", "S", "D", "Tab" }) do
@@ -1746,9 +1748,12 @@ local function ensure_watcher()
         -- 1. 监听原版 Event 画面（ScreenImageWidget 与 ComicEventWidget）进行图片替换与武装
         if #image_replacements == 0 and #post_event_rules == 0 then return end
 
-        -- 非剧情武装期间降频至每 0.25s 巡检一次，并跳过 Default__ 与未上屏控件，避免高频遍历 GUObjectArray 触发跨帧悬空指针闪退
+        -- 仅在武装期间或台词/剧情事件活跃窗口内巡检，正常 3D 游玩期间零 GUObjectArray 遍历、零控件属性读取
         local nowScan = os.clock()
-        if not anyArmed and (nowScan - last_idle_scan_at) < 0.25 then
+        if not anyArmed and nowScan > (event_scan_until or 0) then
+            return
+        end
+        if not anyArmed and (nowScan - last_idle_scan_at) < 0.20 then
             return
         end
         last_idle_scan_at = nowScan

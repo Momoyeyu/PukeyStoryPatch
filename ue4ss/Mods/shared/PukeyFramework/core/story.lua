@@ -1053,17 +1053,20 @@ local function ensure_graph_pool()
     local nativeShadowRes = nil
     for _, c in ipairs(Conn.FindAll("BCS_ComicEventWidget")) do
         if Conn.IsValid(c) and not string.find(c:GetFullName(), "Default__", 1, true) then
-            local bkImg = Values.Get(c, "BK")
-            if Conn.IsValid(bkImg) then
-                local okB, res = pcall(function() return bkImg.Brush.ResourceObject end)
-                if okB and Conn.IsValid(res) then nativeBkRes = res end
+            local okI, inVp = pcall(function() return c:IsInViewport() end)
+            if okI and inVp == true then
+                local bkImg = Values.Get(c, "BK")
+                if Conn.IsValid(bkImg) then
+                    local okB, res = pcall(function() return bkImg.Brush.ResourceObject end)
+                    if okB and Conn.IsValid(res) then nativeBkRes = res end
+                end
+                local shImg = Values.Get(c, "DialogueShadow")
+                if Conn.IsValid(shImg) then
+                    local okS, res = pcall(function() return shImg.Brush.ResourceObject end)
+                    if okS and Conn.IsValid(res) then nativeShadowRes = res end
+                end
+                if Conn.IsValid(nativeBkRes) or Conn.IsValid(nativeShadowRes) then break end
             end
-            local shImg = Values.Get(c, "DialogueShadow")
-            if Conn.IsValid(shImg) then
-                local okS, res = pcall(function() return shImg.Brush.ResourceObject end)
-                if okS and Conn.IsValid(res) then nativeShadowRes = res end
-            end
-            if Conn.IsValid(nativeBkRes) or Conn.IsValid(nativeShadowRes) then break end
         end
     end
 
@@ -1364,6 +1367,7 @@ end
 
 function Story.NextStep()
     if active_graph.active then
+        Story.RestoreCursor()
         Story.AdvanceGraph()
         return
     end
@@ -1406,11 +1410,27 @@ local function trigger_armed_rules()
     return false
 end
 
+local event_scan_until = 0
+
+local function has_story_work()
+    return active_graph.active
+        or #image_replacements > 0
+        or #cutscene_overrides > 0
+        or #post_event_rules > 0
+end
+
 local function ensure_image_hooks()
     if hooks_registered then return end
     hooks_registered = true
 
+    local function register_native_hook(name, path, callback)
+        -- UE4SS defers native-hook removal until a later invocation. Repeatedly
+        -- unregistering/re-registering during play can invalidate Lua callbacks.
+        Hooks.Register("Story." .. name, path, callback)
+    end
+
     local function on_tex_param_hook(hookName, selfObj, texParam)
+        event_scan_until = os.clock() + 8.0
         if #image_replacements == 0 and #post_event_rules == 0 then return end
         local texObj = Conn.Unwrap(texParam)
         if not Conn.IsValid(texObj) then return end
@@ -1429,35 +1449,50 @@ local function ensure_image_hooks()
         end
     end
 
+    -- 仅保留原生 UFunction Hook（ShowOverlayImage），移除 UInterface 蓝图脚本 Hook（ChobiChangeImage/ChobiSetTexture），
+    -- 避免 UE4SS v4.0.0 在多轮游戏切换/重开时因 ProcessLocalScriptFunction 接口参数解析触发 FField::GetClass 崩溃
     local targets = {
-        { name = "ChobiChangeImage",        path = "/Script/Bacchus.BCS_ChobiWidgetInterface:ChobiChangeImage" },
-        { name = "ChobiChangeImageTexture", path = "/Script/Bacchus.BCS_ChobiWidgetInterface:ChobiChangeImageTexture" },
-        { name = "ChobiSetTexture",         path = "/Script/Bacchus.BCS_ChobiWidgetInterface:ChobiSetTexture" },
         { name = "ShowOverlayImage",        path = "/Script/Bacchus.BCS_ComicEventWidget:ShowOverlayImage" },
     }
     for _, t in ipairs(targets) do
-        pcall(function()
-            RegisterHook(t.path, function(selfObj, texParam)
-                on_tex_param_hook(t.name, selfObj, texParam)
-            end)
+        register_native_hook(t.name, t.path, function(selfObj, texParam)
+            on_tex_param_hook(t.name, selfObj, texParam)
         end)
     end
 
-    -- 精准监听原版台词机打字完成回调，确保末尾等待三角只在最后一个字打出后才出现
+    for _, evFn in ipairs({
+        "/Script/Bacchus.BCS_DialogueSubsystem:SetDialogueVisible",
+        "/Script/Bacchus.BCS_ComicEventWidget:HandleDialogueVisibleChanged",
+    }) do
+        local hookName = evFn:match(":([^:]+)$") or evFn
+        register_native_hook(hookName, evFn, function()
+            event_scan_until = os.clock() + 30.0
+        end)
+    end
+
     for _, dlgFn in ipairs({
         "/Script/Bacchus.BCS_DialogueSubsystem:BroadcastFinishDialogueTextAnimation",
         "/Script/Bacchus.BCS_DialogueSubsystem:BroadcastFinishDialogueTextAnimationForRequest",
     }) do
-        pcall(function()
-            RegisterHook(dlgFn, function()
-                if active_graph.active and active_graph.state == "line" then
-                    if (os.clock() - (active_graph.lineShownAt or 0)) >= 0.08 then
-                        active_graph.lineAnimFinished = true
-                    end
+        local hookName = dlgFn:match(":([^:]+)$") or dlgFn
+        register_native_hook(hookName, dlgFn, function()
+            event_scan_until = os.clock() + 30.0
+            if active_graph.active and active_graph.state == "line" then
+                if (os.clock() - (active_graph.lineShownAt or 0)) >= 0.08 then
+                    active_graph.lineAnimFinished = true
                 end
-            end)
+            end
         end)
     end
+end
+
+local function stop_watcher()
+    if watcher_registered then
+        Values.UnregisterTick("PF_StoryWatcher")
+        watcher_registered = false
+    end
+    -- Keep any already-registered native hooks as inert trampolines. Their
+    -- callbacks return immediately without work while the patch is disabled.
 end
 
 Hooks.OnMapLoaded(function()
@@ -1490,11 +1525,29 @@ Hooks.OnMapLoaded(function()
 end)
 
 local function ensure_watcher()
+    -- A disabled patch must do no UObject polling. Cold-disabled installs also
+    -- register no native hooks; hooks used by a previous enable stay inert.
+    if not has_story_work() then
+        stop_watcher()
+        return
+    end
     ensure_image_hooks()
     if watcher_registered then return end
+    local last_idle_scan_at = 0
+    local restore_watch_keys = {}
+    for _, kn in ipairs({ "SpaceBar", "Enter", "Up", "Down", "Left", "Right", "W", "A", "S", "D", "Tab" }) do
+        local okFn, fn = pcall(FName, kn)
+        if okFn and fn then
+            table.insert(restore_watch_keys, { KeyName = fn })
+        end
+    end
     watcher_registered = true
 
     Values.RegisterTick("PF_StoryWatcher", function()
+        if not has_story_work() then
+            stop_watcher()
+            return
+        end
         -- 0. JSON 剧情图运行期状态机：持续保活原生 ComicEventWidget + 监听推进/选项点击
         if active_graph.active then
             if Conn.IsValid(active_graph.nativeComic) then
@@ -1525,6 +1578,15 @@ local function ensure_watcher()
             if Conn.IsValid(pc) and active_graph.state ~= "closing" then
                 local nowT = os.clock()
                 local needRestore = (active_graph.pendingCursorRestoreAt ~= nil and nowT >= active_graph.pendingCursorRestoreAt)
+                if not needRestore then
+                    for _, kStruct in ipairs(restore_watch_keys) do
+                        local okK, jp = pcall(function() return pc:WasInputKeyJustPressed(kStruct) end)
+                        if okK and jp == true then
+                            active_graph.pendingCursorRestoreAt = nowT + 0.05
+                            break
+                        end
+                    end
+                end
                 if active_graph.watchMinimizeRestore and (nowT - (active_graph.lastMinRestoreAt or 0)) >= 0.4 then
                     active_graph.lastMinRestoreAt = nowT
                     needRestore = true
@@ -1534,14 +1596,17 @@ local function ensure_watcher()
                 if needRestore or (not okCur or curVis ~= true) or (okType and curType == 0) then
                     active_graph.pendingCursorRestoreAt = nil
                     pcall(function()
-                        -- 先 false 再 true 强制刷新 Slate 光标状态，并回写鼠标坐标让 UINav 立刻切回鼠标模式
+                        -- 先 false 再 true 强制刷新 Slate 光标状态，并微调鼠标坐标让 UINav 立刻切回鼠标模式且不产生位置漂移
                         pc.bShowMouseCursor = false
                         pc.bShowMouseCursor = true
                         pc.DefaultMouseCursor = 1
                         pc.CurrentMouseCursor = 1
                         local okPos, mx, my = pcall(function() return pc:GetMousePosition() end)
                         if okPos and type(mx) == "number" and type(my) == "number" then
-                            pcall(function() pc:SetMouseLocation(math.floor(mx + 1), math.floor(my)) end)
+                            pcall(function()
+                                pc:SetMouseLocation(math.floor(mx + 1), math.floor(my))
+                                pc:SetMouseLocation(math.floor(mx), math.floor(my))
+                            end)
                         end
                     end)
                     local wbl = Conn.StaticFind("/Script/UMG.Default__WidgetBlueprintLibrary")
@@ -1660,19 +1725,11 @@ local function ensure_watcher()
             return
         end
 
-        -- 0a. 在原版剧情期间捕获原生 UBCS_ChoiceListWidget 蓝图类
-        if not Conn.IsValid(cached_choice_class) then
-            local cw = Conn.FindFirst("BCS_ChoiceListWidget")
-            if Conn.IsValid(cw) then
-                pcall(function() cached_choice_class = cw:GetClass() end)
-            end
-        end
-
         -- 0b. 监听已武装的「040 后无缝接管」规则：
         -- 一旦原版 Comic 开始淡出（透明度下降 / 内黑遮罩出现 / 退出视口），立刻覆盖启动我们独立对象池中的 Comic（ZOrder=50），
         -- 绝不篡改原版 Comic，既无缝遮盖黑屏淡出，又彻底杜绝跳过/销毁崩溃！
+        local anyArmed = false
         if #post_event_rules > 0 then
-            local anyArmed = false
             for _, r in ipairs(post_event_rules) do
                 if r._armed then anyArmed = true break end
             end
@@ -1719,6 +1776,16 @@ local function ensure_watcher()
         -- 1. 监听原版 Event 画面（ScreenImageWidget 与 ComicEventWidget）进行图片替换与武装
         if #image_replacements == 0 and #post_event_rules == 0 then return end
 
+        -- 仅在武装期间或台词/剧情事件活跃窗口内巡检，正常 3D 游玩期间零 GUObjectArray 遍历、零控件属性读取
+        local nowScan = os.clock()
+        if not anyArmed and nowScan > (event_scan_until or 0) then
+            return
+        end
+        if not anyArmed and (nowScan - last_idle_scan_at) < 0.20 then
+            return
+        end
+        last_idle_scan_at = nowScan
+
         local function inspect_image_slot(slotKey, img)
             if not Conn.IsValid(img) then return end
             local okRes, resObj = pcall(function() return img.Brush.ResourceObject end)
@@ -1744,18 +1811,35 @@ local function ensure_watcher()
         if Conn.IsValid(cached_sub) then
             local aw = Values.Get(cached_sub, "ActiveWidget")
             if Conn.IsValid(aw) then
-                inspect_image_slot("ScreenImage", Values.Get(aw, "ScreenImage"))
+                local okI, inVp = pcall(function() return aw:IsInViewport() end)
+                if okI and inVp == true then
+                    inspect_image_slot("ScreenImage", Values.Get(aw, "ScreenImage"))
+                end
             end
         end
 
         local comics = Conn.FindAll("BCS_ComicEventWidget")
         for idx, comic in ipairs(comics) do
             if Conn.IsValid(comic) then
-                for _, propName in ipairs({ "ImageFull", "Image", "CrossFadeImage", "BK" }) do
-                    inspect_image_slot("Comic" .. tostring(idx) .. "_" .. propName, Values.Get(comic, propName))
+                local okN, cName = pcall(function() return comic:GetFullName() end)
+                if okN and cName and not string.find(cName, "Default__", 1, true) then
+                    local okI, inVp = pcall(function() return comic:IsInViewport() end)
+                    local okV, vis  = pcall(function() return comic:IsVisible() end)
+                    if (okI and inVp == true) and (okV and vis == true) then
+                        for _, propName in ipairs({ "ImageFull", "Image", "CrossFadeImage", "BK" }) do
+                            inspect_image_slot("Comic" .. tostring(idx) .. "_" .. propName, Values.Get(comic, propName))
+                        end
+                    end
                 end
             end
         end
+    end, function()
+        if active_graph.active then return true end
+        for _, r in ipairs(post_event_rules) do
+            if r._armed then return true end
+        end
+        if #image_replacements == 0 and #post_event_rules == 0 then return false end
+        return (os.clock() - last_idle_scan_at) >= 0.25
     end)
 end
 

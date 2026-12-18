@@ -12,28 +12,40 @@ function Values.EnsureScheduler()
     if scheduler_started then return end
     scheduler_started = true
 
-    LoopAsync(33, function()
-        local needWork = Values.HasLocks() or next(tick_callbacks) ~= nil
-        if needWork and not scheduler_busy then
-            scheduler_busy = true
-            ExecuteInGameThread(function()
-                local ok, err = pcall(function()
-                    Values.TickLocks()
-                    for id, fn in pairs(tick_callbacks) do
-                        local cOk, cErr = pcall(fn)
-                        if not cOk then
-                            Log.Error("Scheduler:" .. tostring(id), tostring(cErr))
-                        end
-                    end
-                end)
-                if not ok then
-                    Log.Error("Values:Scheduler", tostring(err))
+    local function dispatch_callbacks()
+        if scheduler_busy then return end
+        scheduler_busy = true
+        local ok, err = pcall(function()
+            Values.TickLocks()
+            for id, fn in pairs(tick_callbacks) do
+                local cOk, cErr = pcall(fn)
+                if not cOk then
+                    Log.Error("Scheduler:" .. tostring(id), tostring(cErr))
                 end
-                scheduler_busy = false
-            end)
+            end
+        end)
+        if not ok then
+            Log.Error("Values:Scheduler", tostring(err))
         end
-        return false
-    end)
+        scheduler_busy = false
+    end
+
+    if LoopInGameThreadWithDelay then
+        -- UE4SS 4.x runs this callback directly on the game thread. Avoid the
+        -- deprecated async loop plus a second queued callback for every tick.
+        LoopInGameThreadWithDelay(33, function()
+            if Values.HasLocks() or next(tick_callbacks) ~= nil then
+                dispatch_callbacks()
+            end
+        end)
+    else
+        LoopAsync(33, function()
+            if (Values.HasLocks() or next(tick_callbacks) ~= nil) and not scheduler_busy then
+                ExecuteInGameThread(dispatch_callbacks)
+            end
+            return false
+        end)
+    end
 end
 
 --- 注册自定义单线程周期回调（例如 UI 面板轮询）

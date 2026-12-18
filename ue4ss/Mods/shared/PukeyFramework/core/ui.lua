@@ -770,7 +770,12 @@ function UI.CreateInGamePanel(name, buildCallback, opts)
         local scale = self.viewportScale or 1.0
         local px = self.center and self.viewportWidth / 2 or self.posX * scale
         local py = self.center and self.viewportHeight / 2 or self.posY * scale
-        local dx,dy = (x-px)/scale-w/2,(y-py)/scale-h/2
+        local dx,dy
+        if self.center then
+            dx,dy = (x-px)/scale,(y-py)/scale
+        else
+            dx,dy = (x-px)/scale-w/2,(y-py)/scale-h/2
+        end
         local lx = w/2+dx*math.cos(a)-dy*math.sin(a)
         local ly = h/2+dx*math.sin(a)+dy*math.cos(a)
         for _,b in ipairs(r) do
@@ -819,26 +824,38 @@ function UI.CreateInGamePanel(name, buildCallback, opts)
                 local okAbs, ap = pcall(function() return mouseLayout:GetMousePositionOnPlatform() end)
                 if okAbs and ap then absPos = ap end
             end
+            -- Platform mouse coordinates are physical pixels; Slate geometry uses logical units.
+            -- Normalize once here so hit testing works at 1080p, 1440p, 4K and fractional DPI.
+            local slateAbsPos = nil
+            if absPos and viewport.dpiScale and viewport.dpiScale > 0 then
+                slateAbsPos = {
+                    X = absPos.X / viewport.dpiScale,
+                    Y = absPos.Y / viewport.dpiScale,
+                }
+            end
 
-            -- 3D 场景无硬件光标时：每帧 (~30fps) 实时同步游戏内虚拟光标，并获取绝对平台坐标供 IsUnderLocation 精确命中
+            -- Viewport coordinates drive the layout fallback in both 2D and 3D. This avoids
+            -- UE4SS returning an empty FGeometry for dynamically-created buttons.
             if is3DVirtual then
                 local wll = Conn.StaticFind("/Script/UMG.Default__WidgetLayoutLibrary")
                 if Conn.IsValid(world) and Conn.IsValid(wll) then
                     local okAbs, ap = pcall(function() return wll:GetMousePositionOnPlatform() end)
                     if okAbs and ap then absPos = ap end
-
-                    local okPos, pos = pcall(function() return wll:GetMousePositionOnViewport(world) end)
-                    if okPos and pos and pos.X and pos.Y then
-                        vx,vy = pos.X,pos.Y
-                        if Conn.IsValid(self.cursorWidget) and Conn.IsValid(self.cursorSlot) then
-                            pcall(function()
-                                self.cursorWidget:SetVisibility(3) -- HitTestInvisible
-                                self.cursorSlot:SetPosition({ X = pos.X - 6, Y = pos.Y - 6 })
-                            end)
-                        end
+                end
+            end
+            if Conn.IsValid(world) and Conn.IsValid(mouseLayout) then
+                local okPos, pos = pcall(function() return mouseLayout:GetMousePositionOnViewport(world) end)
+                if okPos and pos and pos.X and pos.Y then
+                    vx,vy = pos.X,pos.Y
+                    if is3DVirtual and Conn.IsValid(self.cursorWidget) and Conn.IsValid(self.cursorSlot) then
+                        pcall(function()
+                            self.cursorWidget:SetVisibility(3) -- HitTestInvisible
+                            self.cursorSlot:SetPosition({ X = pos.X - 6, Y = pos.Y - 6 })
+                        end)
                     end
                 end
-            elseif Conn.IsValid(self.cursorWidget) then
+            end
+            if not is3DVirtual and Conn.IsValid(self.cursorWidget) then
                 pcall(function() self.cursorWidget:SetVisibility(1) end)
             end
 
@@ -862,7 +879,7 @@ function UI.CreateInGamePanel(name, buildCallback, opts)
             self.lastLmb = lmbDown
             local hit, geoError = false, nil
             -- Use the rendered cursor and button from the same Slate layout pass.
-            local tip, sample
+            local tip
             if is3DVirtual and Conn.IsValid(sbl) and Conn.IsValid(self.cursorWidget) then
                 local ok, point = pcall(function()
                     local g = self.cursorWidget:GetCachedGeometry()
@@ -873,18 +890,10 @@ function UI.CreateInGamePanel(name, buildCallback, opts)
                 end)
                 if ok then tip = point else geoError = tostring(point) end
             end
-            if vx and is3DVirtual and self.name == "PukeyCheatMenuUMG" and not self.center then
+            if vx and (self.center or (is3DVirtual and self.name == "PukeyCheatMenuUMG")) then
                 local ok, result = pcall(layoutHit,self,vx,vy)
                 if ok then target=result else geoError=tostring(result) end
-                if edge then Log.Info("UI", "F1v3 viewport="..vx..","..vy.." rects="..tostring(self.rects and #self.rects).." err="..tostring(geoError)) end
-            end
-            if edge then
-                local function xy(v)
-                    if not v then return "nil" end
-                    return tostring(v.X) .. "," .. tostring(v.Y)
-                end
-                Log.Info("UI", "F1v2 tip=" .. xy(tip) .. " platform=" .. xy(absPos)
-                    .. " buttons=" .. tostring(#self.buttons) .. " slate=" .. tostring(Conn.IsValid(sbl)))
+                if edge then Log.Info("UI", "Layout hit viewport="..vx..","..vy.." target="..tostring(target ~= nil).." rects="..tostring(self.rects and #self.rects).." err="..tostring(geoError)) end
             end
             for _, entry in ipairs(self.buttons or {}) do
                 if Conn.IsValid(entry.btn) then
@@ -899,9 +908,6 @@ function UI.CreateInGamePanel(name, buildCallback, opts)
                             local g = entry.btn:GetCachedGeometry()
                             local sz = sbl:GetLocalSize(g)
                             local pt = sbl:AbsoluteToLocal(g, tip)
-                            if edge and not sample then
-                                sample = string.format("local=%.1f,%.1f size=%.1fx%.1f", pt.X, pt.Y, sz.X, sz.Y)
-                            end
                             if sz.X <= 0 or sz.Y <= 0 then return nil end
                             return pt.X >= 0 and pt.Y >= 0 and pt.X < sz.X and pt.Y < sz.Y
                         end)
@@ -910,11 +916,21 @@ function UI.CreateInGamePanel(name, buildCallback, opts)
                         elseif not ok then
                             geoError = tostring(inside)
                         end
-                    elseif not isHovered and absPos and Conn.IsValid(sbl) then
-                        local ok, inside = pcall(function()
-                            return sbl:IsUnderLocation(entry.btn:GetCachedGeometry(), absPos)
-                        end)
-                        if ok then isHovered = inside == true else geoError = tostring(inside) end
+                    elseif not isHovered and slateAbsPos and Conn.IsValid(sbl) then
+                        local positions = { slateAbsPos }
+                        if viewport.dpiScale ~= 1.0 then table.insert(positions, absPos) end
+                        for _, position in ipairs(positions) do
+                            local ok, inside = pcall(function()
+                                return sbl:IsUnderLocation(entry.btn:GetCachedGeometry(), position)
+                            end)
+                            -- Geometry fallback for non-centered legacy panels.
+                            if not ok then
+                                geoError = tostring(inside)
+                            elseif inside == true then
+                                isHovered = true
+                                break
+                            end
+                        end
                     end
 
                     if isHovered ~= entry.wasHovered then
@@ -940,7 +956,6 @@ function UI.CreateInGamePanel(name, buildCallback, opts)
             end
             if edge or self.probeInput then
                 self.probeInput = false
-                if sample then Log.Info("UI", "F1v2 first " .. sample) end
                 Log.Info("UI", string.format("Input bind=%s raw=%s down=%s hit=%s abs=%s geoError=%s",
                     tostring(self.rawLmbBound), tostring(rawClick), tostring(lmbDown),
                     tostring(hit), tostring(absPos ~= nil), tostring(geoError)))

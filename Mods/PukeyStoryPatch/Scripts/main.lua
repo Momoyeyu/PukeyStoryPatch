@@ -190,6 +190,9 @@ local function close_notice(permanent)
         PF.Log.Info("StoryPatch", "User chose 'Don't show again'; saved .notice_dismissed")
     end
     titleUI.dismissed = true
+    if PF.Values and PF.Values.UnregisterTick then
+        pcall(function() PF.Values.UnregisterTick("PukeyStoryPatch_TitleTick") end)
+    end
     destroy_title_banner()
     if noticePanel then
         noticePanel:SetVisible(false)
@@ -580,7 +583,7 @@ if Key.ESCAPE ~= nil then
     end)
 end
 
--- 快捷键：空格 / 回车推进 JSON 剧情图下一句，F7 随时预览测试剧情图
+-- 快捷键：空格 / 回车推进 JSON 剧情图下一句，F9 在 CG 中切换画框调试模式
 if Key.SPACE ~= nil then
     PF.Gameplay.BindKey(Key.SPACE, {}, "StoryPatch_NextSpace", function()
         if not patchUnloaded and (patchEnabled or PF.Story.IsGraphActive()) then PF.Story.NextStep() end
@@ -591,16 +594,11 @@ if Key.RETURN ~= nil then
         if not patchUnloaded and (patchEnabled or PF.Story.IsGraphActive()) then PF.Story.NextStep() end
     end)
 end
-if Key.F7 ~= nil then
-    PF.Gameplay.BindKey(Key.F7, {}, "StoryPatch_Preview", function()
-        if patchEnabled and not patchUnloaded and loadedStoryGraph then
-            PF.Story.PlayGraph(loadedStoryGraph)
-        end
-    end)
-end
 if Key.F9 ~= nil then
     PF.Gameplay.BindKey(Key.F9, {}, "StoryPatch_CycleFit", function()
-        if patchEnabled and not patchUnloaded then PF.Story.CycleGlobalFitOverride() end
+        if patchEnabled and not patchUnloaded and PF.Story.IsGraphActive() then
+            PF.Story.CycleGlobalFitOverride()
+        end
     end)
 end
 -- 有统一管理器时 F12 用于打开管理页；独立安装时保留旧的直接开关作为后备。
@@ -617,4 +615,4 @@ PF.Gameplay.RegisterCommand("psp_status", "Show PukeyStoryPatch status", functio
     if out and out:IsValid() then out:Log(msg) end
 end)
 
-PF.Log.Info("StoryPatch", "PukeyStoryPatch v0.4.0 ready! Use the visual Mod Manager (or standalone F12) to toggle; F7 previews the story graph.")
+PF.Log.Info("StoryPatch", "PukeyStoryPatch v0.4.0 ready! Use the visual Mod Manager (or standalone F12) to toggle.")

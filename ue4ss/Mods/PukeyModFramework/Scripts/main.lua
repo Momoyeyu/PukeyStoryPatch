@@ -42,23 +42,26 @@ PF.Hooks.OnGameStateReady(function(gameMode)
     PF.Gameplay.Emit("OnGameStateReady", gm)
 end)
 
--- 快捷键 F8：一键导出当前游戏世界快照（免逆向蓝图查看所有类名/变量/函数）
-PF.Gameplay.BindKey(Key.F8, {}, "DumpGameSnapshot", function()
+local devMods = (ModifierKey and ModifierKey.CONTROL and ModifierKey.SHIFT)
+    and { ModifierKey.CONTROL, ModifierKey.SHIFT } or {}
+
+-- 快捷键 Ctrl+Shift+F8：一键导出当前游戏世界快照（免逆向蓝图查看所有类名/变量/函数）
+PF.Gameplay.BindKey(Key.F8, devMods, "DumpGameSnapshot", function()
     local ok, res = PF.Inspector.DumpSnapshot(SNAPSHOT_PATH)
     if ok then
         PF.Log.Info("Host", "Snapshot saved! Open: " .. tostring(res))
     end
 end)
 
--- 快捷键 F9：无小键盘替代 Ctrl+Num9，一键生成 UHT 兼容头文件工程
-PF.Gameplay.BindKey(Key.F9, {}, "GenerateUHTHeaders", function()
+-- 快捷键 Ctrl+Shift+F9：一键生成 UHT 兼容头文件工程（避免与玩家按键或剧情调试 F9 冲突）
+PF.Gameplay.BindKey(Key.F9, devMods, "GenerateUHTHeaders", function()
     PF.Log.Info("Host", "Generating UHT compatible headers (may freeze 2-5s)...")
     GenerateUHTCompatibleHeaders()
     PF.Log.Info("Host", "UHT headers generated in ue4ss/UHTHeaderDump/")
 end)
 
--- 快捷键 F11：无小键盘替代 Ctrl+Num6，一键生成 .usmap 映射文件
-PF.Gameplay.BindKey(Key.F11, {}, "DumpUSMAP", function()
+-- 快捷键 Ctrl+Shift+F11：一键生成 .usmap 映射文件
+PF.Gameplay.BindKey(Key.F11, devMods, "DumpUSMAP", function()
     PF.Log.Info("Host", "Dumping USMAP...")
     DumpUSMAP()
     PF.Log.Info("Host", "USMAP dumped in ue4ss/")

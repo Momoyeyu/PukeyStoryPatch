@@ -14,9 +14,57 @@ local MAGIC = "PUKEYPK1"
 local mounted_paks = {}
 local temp_media_files = {}
 
+local cached_temp_dir = nil
+
+local function is_pure_ascii(s)
+    return type(s) == "string" and s ~= "" and not s:find("[\128-\255]")
+end
+
+local function ensure_writable_dir(dir)
+    if not is_pure_ascii(dir) then return false end
+    local norm = dir:gsub("\\", "/"):gsub("/+$", "")
+    local probe = norm .. "/.pk_probe"
+    local f = io.open(probe, "wb")
+    if not f then
+        pcall(os.execute, 'mkdir "' .. norm:gsub("/", "\\") .. '" >nul 2>nul')
+        f = io.open(probe, "wb")
+    end
+    if f then
+        f:close()
+        pcall(os.remove, probe)
+        return true
+    end
+    return false
+end
+
 local function get_temp_dir()
-    local tmp = os.getenv("TEMP") or os.getenv("TMP") or "C:/Windows/Temp"
-    return tmp:gsub("\\", "/")
+    if cached_temp_dir then return cached_temp_dir end
+    local candidates = {}
+    local t1 = os.getenv("TEMP")
+    local t2 = os.getenv("TMP")
+    if t1 then table.insert(candidates, t1) end
+    if t2 and t2 ~= t1 then table.insert(candidates, t2) end
+    local pub = os.getenv("PUBLIC")
+    if pub then table.insert(candidates, pub .. "/PukeyModTemp") end
+    local pd = os.getenv("ALLUSERSPROFILE") or os.getenv("ProgramData")
+    if pd then table.insert(candidates, pd .. "/PukeyModTemp") end
+    table.insert(candidates, "C:/Users/Public/PukeyModTemp")
+    table.insert(candidates, "C:/Windows/Temp")
+
+    for _, c in ipairs(candidates) do
+        local norm = c:gsub("\\", "/"):gsub("/+$", "")
+        if ensure_writable_dir(norm) then
+            cached_temp_dir = norm
+            if norm ~= (t1 and t1:gsub("\\", "/"):gsub("/+$", "")) then
+                Log.Info("Pak", "Using ASCII-safe temp dir: " .. norm)
+            end
+            return cached_temp_dir
+        end
+    end
+
+    local fallback = (t1 or t2 or "C:/Windows/Temp"):gsub("\\", "/"):gsub("/+$", "")
+    cached_temp_dir = fallback
+    return cached_temp_dir
 end
 
 --- 64位 FNV-1a 哈希（与 Python 打包器完全一致，零明文路径存储）
@@ -40,6 +88,17 @@ local function next_keystream_u64(state)
     return state, z
 end
 
+-- Read 64-bit words as two 32-bit integers. Some UE4SS/Lua builds return
+-- selected I8 values as strings, which cannot be used with bitwise operators.
+local function unpack_u64_le(data, pos)
+    local lo, hi, next_pos = string.unpack("<I4I4", data, pos)
+    return (lo & 0xffffffff) | ((hi & 0xffffffff) << 32), next_pos
+end
+
+local function pack_u64_le(value)
+    return string.pack("<I4I4", value & 0xffffffff, (value >> 32) & 0xffffffff)
+end
+
 local function xor_decrypt(data, seed64)
     local n = #data
     local out = {}
@@ -49,10 +108,10 @@ local function xor_decrypt(data, seed64)
 
     for i = 1, full_blocks do
         local v
-        v, pos = string.unpack("<I8", data, pos)
+        v, pos = unpack_u64_le(data, pos)
         local ks
         state, ks = next_keystream_u64(state)
-        out[i] = string.pack("<I8", v ~ ks)
+        out[i] = pack_u64_le(v ~ ks)
     end
 
     local rem = n % 8
@@ -86,7 +145,10 @@ function Pak.Mount(pakPath, masterKeyU64)
         return false
     end
 
-    local salt, count, toc_offset, toc_size = string.unpack("<I8I4I8I4", header, 9)
+    local salt = unpack_u64_le(header, 9)
+    local count = string.unpack("<I4", header, 17)
+    local toc_offset = unpack_u64_le(header, 21)
+    local toc_size = string.unpack("<I4", header, 29)
     f:seek("set", toc_offset)
     local enc_toc = f:read(toc_size)
     f:close()
@@ -100,7 +162,9 @@ function Pak.Mount(pakPath, masterKeyU64)
     local entries = {}
     local p = 1
     for _ = 1, count do
-        local h, off, sz, ext = string.unpack("<I8I8I4c8", toc_raw, p)
+        local h = unpack_u64_le(toc_raw, p)
+        local off = unpack_u64_le(toc_raw, p + 8)
+        local sz, ext = string.unpack("<I4c8", toc_raw, p + 16)
         p = p + 28
         ext = ext:gsub("%z+$", "")
         entries[h] = { offset = off, size = sz, ext = ext }
@@ -143,8 +207,10 @@ function Pak.ReadBytes(vpath)
     return nil, "Asset not found in mounted paks: " .. tostring(vpath)
 end
 
+local tmp_seq = 0
 local function make_temp_path(ext)
-    local rnd = string.format("%08x%04x", os.time(), math.random(1000, 9999))
+    tmp_seq = tmp_seq + 1
+    local rnd = string.format("%08x_%d_%04x", os.time(), tmp_seq, math.random(1000, 9999))
     local suffix = (ext and ext ~= "") and ("." .. ext) or ".tmp"
     return string.format("%s/pk_%s%s", get_temp_dir(), rnd, suffix)
 end
@@ -167,7 +233,7 @@ function Pak.WithTempFile(vpath, callback)
     f:close()
 
     local ok, res = pcall(callback, tmp)
-    os.remove(tmp)
+    pcall(os.remove, tmp)
     if not ok then
         Log.Error("Pak", "WithTempFile callback error: " .. tostring(res))
         return nil

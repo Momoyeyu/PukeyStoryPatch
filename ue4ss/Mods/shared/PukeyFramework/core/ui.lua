@@ -971,6 +971,17 @@ function UI.CreateInGamePanel(name, buildCallback, opts)
         self.onTick = fn
     end
 
+    local function center_mouse_cursor()
+        local pc = Conn.GetPlayerController()
+        if not Conn.IsValid(pc) then return end
+        local viewport = panel:GetViewportMetrics()
+        pcall(function()
+            pc:SetMouseLocation(
+                math.floor(viewport.physicalWidth * 0.5 + 0.5),
+                math.floor(viewport.physicalHeight * 0.5 + 0.5))
+        end)
+    end
+
     local function enter_ui_input_mode()
         local world = Conn.GetWorld()
         local pc = Conn.GetPlayerController()
@@ -1003,6 +1014,7 @@ function UI.CreateInGamePanel(name, buildCallback, opts)
         -- 否则关闭面板后第一次点击只会被 Slate 用来恢复焦点，而不会触发原生按钮。
         -- 此模式下面板按钮由现有 UButton/原始鼠标命中逻辑处理，不需要抢占焦点。
         if panel.prevShowMouseCursor then
+            center_mouse_cursor()
             Log.Info("UI", "Preserve native 2D input mode (no focus transfer)")
             return
         end
@@ -1064,7 +1076,7 @@ function UI.CreateInGamePanel(name, buildCallback, opts)
                             Log.Warn("UI", "WidgetBlueprintLibrary unavailable")
                         end
                         pcall(function() panel.widget:SetKeyboardFocus() end)
-                        pcall(function() pc2:SetMouseLocation(240, 260) end)
+                        center_mouse_cursor()
                     end
                 end)
             end)

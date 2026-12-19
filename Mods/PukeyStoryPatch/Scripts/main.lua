@@ -110,7 +110,7 @@ else
     PF.Story.SetPostEventContinuations({})
     PF.Story.SetImageReplacements({})
     if not storyResourcesAvailable then
-        PF.Log.Warn("StoryPatch", "Story resources not found; patch features are disabled. Add story_data.pukeypak or assets_src/story_040.json, then press F12.")
+        PF.Log.Warn("StoryPatch", "Story resources not found; patch features are disabled. Add story_data.pukeypak or assets_src/story_040.json, then use the Mod Manager or standalone F12.")
     end
 end
 
@@ -267,7 +267,7 @@ local function decline_and_unload_mod()
     pcall(function() PF.Story.SetPostEventContinuations({}) end)
     pcall(function() PF.Story.SetGlobalFitOverride(nil) end)
     pcall(function() PF.Media.StopAll() end)
-    -- 保留轻量标题轮询（patchUnloaded 时直接返回），允许之后用 F12 重新开启。
+    -- 保留轻量标题轮询（patchUnloaded 时直接返回），允许之后通过管理器或独立 F12 重新开启。
     destroy_title_banner()
     if noticePanel then
         noticePanel:SetVisible(false)
@@ -346,7 +346,7 @@ local function set_patch_enabled(enabled)
         else
             unlock_title_input()
             PF.Media.StopAll()
-            PF.Log.Info("StoryPatch", "Patch DISABLED (F12 toggles; state saved)")
+            PF.Log.Info("StoryPatch", "Patch DISABLED (visual manager / standalone F12; state saved)")
         end
     end
     return true
@@ -601,7 +601,7 @@ if Key.F9 ~= nil then
         end
     end)
 end
--- 有统一管理器时 F12 用于打开管理页；独立安装时保留旧的直接开关作为后备。
+-- 有统一管理器时 F7 用于打开管理页；独立安装时保留旧的直接开关作为后备。
 if not PF.ModManager and Key.F12 ~= nil then
     PF.Gameplay.BindKey(Key.F12, {}, "StoryPatch_Toggle", toggle_patch)
 end

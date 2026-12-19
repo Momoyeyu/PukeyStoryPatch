@@ -6,9 +6,9 @@
   "requires": "PukeyModFramework >= 0.6.0; PukeyModManager recommended",
   "description": "Unofficial Fam's Love story patch with persistent visual Mod Manager integration.",
   "hotkeys": {
-    "F7": "Preview custom story cutscene sequence",
+    "F7": "Open or close Mod Manager when installed",
     "F9": "Cycle CG fit mode",
-    "F12": "Open Mod Manager when installed; otherwise toggle story patch directly",
+    "F12": "Toggle story patch directly when Mod Manager is not installed",
     "Space / Enter": "Advance custom story dialogue step"
   },
   "consoleCommands": {

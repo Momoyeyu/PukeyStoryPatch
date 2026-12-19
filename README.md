@@ -23,7 +23,7 @@ Unofficial fan-made story continuation patch engine & packaging kit for **PUKEY 
      -GameBinDir "G:\steam\steamapps\common\PUKEY_GODDESS_SHOT_TRICK\PUKEY_GODDESS_SHOT_TRICK\Binaries\Win64"
    ```
 
-3. 启动游戏。安装 **PukeyModManager** 后，点击首页左下角的「模组管理 / MODS」，即可查看资源状态并开启或关闭剧情补丁；F12 只是打开统一管理页的备用方式。未安装管理器时，F12 仍可直接开关补丁。状态保存到模组目录的 `.story_patch_disabled`，也可在 UE4SS 控制台使用 `psp_toggle` 和 `psp_status`。
+3. 启动游戏。安装 **PukeyModManager** 后，首页与游戏内都会显示可自动避让原生按钮的「模组管理」入口，也可按 **F7** 打开或关闭统一管理页，查看资源状态并开关剧情补丁。未安装管理器时，**F12** 仍可直接开关补丁。状态保存到模组目录的 `.story_patch_disabled`，也可在 UE4SS 控制台使用 `psp_toggle` 和 `psp_status`。
 
 关闭补丁会立即撤销标题入口、图片替换及后续剧情接管。若正在播放自定义剧情，会让当前剧情安全播完，期间不会触发新的替换或接管，不强制中断或修改原版流程。
 
